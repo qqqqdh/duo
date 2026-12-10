@@ -31,6 +31,9 @@ const progressBarFill = document.getElementById('progress-bar-fill');
 const progressPercent = document.getElementById('progress-percent');
 const statusAgy = document.getElementById('status-agy');
 const statusCodex = document.getElementById('status-codex');
+const connectionDot = document.getElementById('connection-dot');
+const connectionLabel = document.getElementById('connection-label');
+const AGENT_LABELS = { antigravity: 'Antigravity (Google)', codex: 'Codex (OpenAI)' };
 const btnCopyCode = document.getElementById('btn-copy-code');
 const btnClearLogs = document.getElementById('btn-clear-logs');
 const projectSelect = document.getElementById('project-select');
@@ -173,9 +176,13 @@ function connectSSE() {
     appendLog(log);
   });
 
-  evtSource.onerror = (err) => {
-    console.warn('SSE reconnecting...', err);
-  };
+  evtSource.onopen = () => setConnection(true);
+  evtSource.onerror = () => setConnection(false);
+}
+
+function setConnection(connected) {
+  connectionDot.className = `w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-red-500 animate-pulse'}`;
+  connectionLabel.textContent = connected ? '서버 연결됨' : '재연결 중...';
 }
 
 function renderState(data) {
@@ -256,6 +263,11 @@ function updateSession(session) {
     statusAgy.textContent = 'PDF 준비 중';
     statusCodex.textContent = 'PDF 준비 중';
     showTyping('업로드한 PDF에서 텍스트를 추출하고 있습니다...');
+  } else if (session.activeAgent && ['planning', 'debating', 'coding', 'reviewing'].includes(session.status)) {
+    const activity = session.activity || '작업 중';
+    statusAgy.textContent = session.activeAgent === 'antigravity' ? `${activity}...` : '대기 중';
+    statusCodex.textContent = session.activeAgent === 'codex' ? `${activity}...` : '대기 중';
+    showTyping(`${AGENT_LABELS[session.activeAgent]}: ${activity}...`);
   } else if (session.status === 'planning') {
     statusAgy.textContent = '아키텍처 설계 중...';
     statusCodex.textContent = '대기 중';
@@ -388,6 +400,11 @@ function renderKanban() {
 
     const status = Object.hasOwn(statusMap, task.status) ? task.status : 'pending';
     const statusBadge = statusMap[status];
+    const verdictBadge = task.verdict === 'changes_requested'
+      ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-amber-950 text-amber-300 border border-amber-800">🔁 리뷰 수정 반영</span>'
+      : task.verdict === 'approved'
+        ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800">✅ 리뷰 승인</span>'
+        : '';
 
     const filesBadges = (task.files || []).map(f => 
       `<span class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 font-mono text-[10px] border border-slate-800">📄 ${escapeHTML(f)}</span>`
@@ -404,6 +421,7 @@ function renderKanban() {
         <h4 class="font-semibold text-xs text-slate-100 mb-1">${escapeHTML(task.title)}</h4>
         <p class="text-[11px] text-slate-400 leading-normal mb-2">${escapeHTML(task.description)}</p>
         <div class="flex flex-wrap gap-1 mt-auto">
+          ${verdictBadge}
           ${filesBadges}
         </div>
       </div>

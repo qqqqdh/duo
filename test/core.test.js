@@ -7,6 +7,19 @@ const projectManager = require('../lib/projectManager');
 const orchestrator = require('../lib/orchestrator');
 const agentRunner = require('../lib/agentRunner');
 
+agentRunner.simDelayMs = 0;
+
+function useTempBase(t, prefix) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const previousBase = projectManager.baseDir;
+  projectManager.baseDir = base;
+  t.after(() => {
+    projectManager.baseDir = previousBase;
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  return base;
+}
+
 test('file reads stay inside the project', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'duo-files-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -145,7 +158,8 @@ test('a saved project reopens and follow-up work uses the same directory', async
   assert.equal(orchestrator.currentSession.projectPath, projectPath);
   assert.equal(fs.readdirSync(base).length, 1);
   assert.equal(fs.readFileSync(path.join(projectPath, 'app.txt'), 'utf8'), 'keep this file');
-  assert.equal(prompts.length, 4);
+  // plan + debate + one prompt per (default) task + 2 cross-reviews; no VERDICT means approved, so no fix round
+  assert.equal(prompts.length, 2 + orchestrator.tasks.length + 2);
   assert.match(prompts[0], /Read its code and relevant references first/);
   assert.match(prompts[2], /existing project directory/);
   const saved = projectManager.loadSnapshot(projectPath);
@@ -156,4 +170,63 @@ test('a saved project reopens and follow-up work uses the same directory', async
   orchestrator.clearProject();
   assert.equal(orchestrator.openProject(folderName).session.projectPath, projectPath);
   assert.ok(orchestrator.history.some(message => message.text.includes('후속 수정 요청')));
+});
+
+test('a full simulated sprint runs every task and the cross-review fix round', async (t) => {
+  useTempBase(t, 'duo-full-');
+
+  assert.equal(await orchestrator.startSprint({ prompt: 'todo app', projectName: 'full', runMode: 'sim' }), true);
+  const { session, tasks, history } = orchestrator.getCurrentState();
+  assert.equal(session.status, 'completed');
+  assert.ok(tasks.length > 0);
+  assert.ok(tasks.every(task => task.status === 'done'));
+  assert.ok(tasks.filter(task => task.assignedTo === 'antigravity').every(task => task.verdict === 'changes_requested'));
+  assert.ok(tasks.filter(task => task.assignedTo === 'codex').every(task => task.verdict === 'approved'));
+  // plan + debate + one message per task + 2 reviews + 1 fix
+  const agentMessages = history.filter(m => m.agent !== 'system');
+  assert.equal(agentMessages.length, 2 + tasks.length + 3);
+
+  const [saved] = projectManager.listProjects();
+  assert.equal(saved.prompt, 'todo app');
+  orchestrator.clearProject();
+  const reopened = orchestrator.openProject(saved.name);
+  assert.equal(reopened.tasks.length, tasks.length);
+  assert.equal(reopened.history.length, history.length + 1);
+  assert.ok(reopened.tasks.every(task => task.verdict));
+  assert.ok(reopened.fileTree.some(file => file.name === 'README.md'));
+  assert.ok(!reopened.fileTree.some(file => file.name.startsWith('.duo')));
+});
+
+test('agreed tasks come from the last JSON block and verdicts are parsed', () => {
+  const text = [
+    'old', '```json', '[{"title":"a","assignedTo":"codex"}]', '```',
+    'final', '```json', '[{"title":"b","assignedTo":"bogus","files":["x.js",1]}]', '```'
+  ].join('\n');
+  const tasks = orchestrator._parseTaskJson(text);
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].title, 'b');
+  assert.equal(tasks[0].assignedTo, 'antigravity');
+  assert.deepEqual(tasks[0].files, ['x.js']);
+  assert.equal(orchestrator._parseTaskJson('no json here'), null);
+
+  assert.equal(orchestrator._parseVerdict('ok\nVERDICT: CHANGES_REQUESTED'), 'changes_requested');
+  assert.equal(orchestrator._parseVerdict('VERDICT: CHANGES_REQUESTED ... VERDICT: APPROVED'), 'approved');
+  assert.equal(orchestrator._parseVerdict('looks fine'), 'approved');
+});
+
+test('a hung agent CLI is stopped by AGENT_TIMEOUT_MS', async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'duo-timeout-'));
+  const previousBin = agentRunner.codexBin;
+  const previousTimeout = agentRunner.timeoutMs;
+  agentRunner.codexBin = process.execPath;
+  agentRunner.timeoutMs = 300;
+  fs.writeFileSync(path.join(base, 'exec'), 'setInterval(() => {}, 1000);');
+  t.after(() => {
+    agentRunner.codexBin = previousBin;
+    agentRunner.timeoutMs = previousTimeout;
+    // Windows keeps the killed child's cwd locked for a moment.
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  await assert.rejects(agentRunner.runCodex({ prompt: 'test', projectDir: base }), /응답 시간 초과/);
 });

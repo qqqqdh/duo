@@ -71,8 +71,8 @@
     <!-- HEADER RIGHT CONTROLS -->
     <div class="flex items-center gap-3">
       <div id="connection-status" class="text-xs px-2.5 py-1 rounded bg-slate-800 text-slate-400 flex items-center gap-1.5">
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-        <span>SSE 연결됨</span>
+        <span id="connection-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+        <span id="connection-label">연결 중...</span>
       </div>
     </div>
   </header>
@@ -140,7 +140,7 @@
             <!-- RUN ENGINE SELECT -->
             <select id="run-mode" class="bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1 text-slate-300 focus:outline-none focus:border-emerald-500">
               <option value="cli">⚡ 실시간 CLI 실행 (Antigravity & Codex)</option>
-              <option value="sim">🚀 빠른 시뮬레이션 데모 (15초)</option>
+              <option value="sim">🚀 빠른 시뮬레이션 데모 (약 15초)</option>
             </select>
           </div>
         </div>

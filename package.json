@@ -1,7 +1,7 @@
 {
   "name": "dual-agent-studio",
   "version": "1.0.0",
-  "description": "",
+  "description": "Antigravity와 Codex CLI가 설계 토론, 태스크 분담 구현, 교차 리뷰를 수행하는 로컬 협업 개발 스튜디오",
   "main": "server.js",
   "engines": {
     "node": ">=22.13.0"
