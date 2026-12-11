@@ -5,6 +5,7 @@ let tasks = [];
 let messages = [];
 let files = [];
 let selectedFile = null;
+let previewRequest = 0;
 let activeProjectName = null;
 
 // DOM Elements
@@ -208,6 +209,8 @@ function renderState(data) {
 // Update Session & UI State
 function updateSession(session) {
   if (currentSession?.id !== session?.id) {
+    previewRequest++;
+    btnCopyCode.disabled = true;
     selectedFile = null;
     codeBlock.textContent = '// 파일 내용을 선택하면 여기에 표시됩니다.';
     currentFileLabel.textContent = '파일을 선택하여 코드를 열람하세요';
@@ -401,7 +404,8 @@ function renderKanban() {
     const status = Object.hasOwn(statusMap, task.status) ? task.status : 'pending';
     const statusBadge = statusMap[status];
     const verdictBadge = task.verdict === 'changes_requested'
-      ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-amber-950 text-amber-300 border border-amber-800">🔁 리뷰 수정 반영</span>'
+      ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-amber-950 text-amber-300 border border-amber-800">🔁 수정 요청</span>'
+      : task.verdict === 'unverified' ? '<span class="text-amber-300">검증 불가</span>'
       : task.verdict === 'approved'
         ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800">✅ 리뷰 승인</span>'
         : '';
@@ -496,8 +500,11 @@ function findFirstFile(items) {
 
 // Load file content
 window.loadFile = async function(relativePath) {
+  const request = ++previewRequest;
   selectedFile = relativePath;
   currentFileLabel.textContent = relativePath;
+  btnCopyCode.disabled = true;
+  codeBlock.textContent = '파일 읽는 중…';
   document.querySelectorAll('.file-item').forEach(el => {
     el.classList.toggle('selected', el.dataset.path === relativePath);
   });
@@ -510,13 +517,17 @@ window.loadFile = async function(relativePath) {
   try {
     const res = await fetch(`/api/file?path=${encodeURIComponent(relativePath)}`);
     const data = await res.json();
+    if (request !== previewRequest) return;
     if (data.content !== undefined) {
       codeBlock.textContent = data.content;
+      delete codeBlock.dataset.highlighted;
       hljs.highlightElement(codeBlock);
+      btnCopyCode.disabled = false;
     } else {
       codeBlock.textContent = `// 에러: ${data.error || '파일을 불러올 수 없습니다.'}`;
     }
   } catch (err) {
+    if (request !== previewRequest) return;
     codeBlock.textContent = `// 네트워크 오류: ${err.message}`;
   }
 };
