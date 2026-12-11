@@ -53,8 +53,12 @@ test('project API reopens a saved folder and continues work there', async (t) =>
   projectManager.baseDir = base;
   const { folderName, projectPath } = projectManager.createProjectDir('saved');
   fs.writeFileSync(path.join(projectPath, 'existing.txt'), 'original');
-  agentRunner.runAntigravity = async () => ({ output: 'Plan and changes' });
-  agentRunner.runCodex = async () => ({ output: 'Review and changes' });
+  const plan = JSON.stringify([{ title: 'Add note', assignedTo: 'antigravity', files: ['note.txt'] }]);
+  agentRunner.runAntigravity = async ({ access }) => {
+    if (access === 'edit') fs.writeFileSync(path.join(projectPath, 'note.txt'), 'new note');
+    return { output: access === 'edit' ? 'Added note.txt' : plan };
+  };
+  agentRunner.runCodex = async ({ prompt }) => ({ output: prompt.includes('Conduct a peer code review') ? 'VERDICT: APPROVED' : plan });
   const server = app.listen(0, '127.0.0.1');
   t.after(() => {
     server.close();
